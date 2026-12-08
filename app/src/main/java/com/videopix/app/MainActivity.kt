@@ -32,6 +32,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var sizes: TextView
     private lateinit var progress: ProgressBar
     private lateinit var chooseButton: Button
+    private lateinit var videoButton: Button
     private val worker = Executors.newSingleThreadExecutor()
 
     private val picker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -68,6 +69,10 @@ class MainActivity : ComponentActivity() {
             text = "انتخاب عکس"
             setOnClickListener { picker.launch(arrayOf("image/*")) }
         }
+        videoButton = Button(this).apply {
+            text = "انتخاب ویدیو"
+            setOnClickListener { picker.launch(arrayOf("video/*")) }
+        }
         progress = ProgressBar(this).apply {
             visibility = View.GONE
         }
@@ -88,6 +93,7 @@ class MainActivity : ComponentActivity() {
         root.addView(title)
         root.addView(subtitle)
         root.addView(chooseButton)
+        root.addView(videoButton)
         root.addView(progress)
         root.addView(status)
         root.addView(sizes)
@@ -100,6 +106,7 @@ class MainActivity : ComponentActivity() {
         sizes.text = "حجم اولیه: ${formatSize(before)}"
         status.text = "در حال فشرده‌سازی..."
         chooseButton.isEnabled = false
+        videoButton.isEnabled = false
         progress.visibility = View.VISIBLE
 
         if (mime.startsWith("image/")) {
@@ -212,6 +219,7 @@ class MainActivity : ComponentActivity() {
         runOnUiThread {
             progress.visibility = View.GONE
             chooseButton.isEnabled = true
+            videoButton.isEnabled = true
             status.text = message
             sizes.text = if (before != null && after != null) {
                 "قبل: ${formatSize(before)}\nبعد: ${formatSize(after)}"
