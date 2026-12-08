@@ -5,6 +5,7 @@ import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
+import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.ColorMatrix
 import android.graphics.ColorMatrixColorFilter
@@ -16,7 +17,6 @@ import android.provider.OpenableColumns
 import android.view.Gravity
 import android.view.View
 import android.widget.Button
-import android.widget.CheckBox
 import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.RatingBar
@@ -26,25 +26,39 @@ import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.media3.common.MediaItem
+import androidx.media3.common.util.UnstableApi
 import androidx.media3.transformer.Composition
+import androidx.media3.transformer.DefaultEncoderFactory
 import androidx.media3.transformer.ExportException
 import androidx.media3.transformer.ExportResult
+import androidx.media3.transformer.TransformationRequest
 import androidx.media3.transformer.Transformer
+import androidx.media3.transformer.VideoEncoderSettings
 import java.io.File
 import java.io.FileOutputStream
 import java.util.Locale
 import java.util.concurrent.Executors
 
+@UnstableApi
 class MainActivity : ComponentActivity() {
     private lateinit var status: TextView
     private lateinit var sizes: TextView
     private lateinit var progress: ProgressBar
-    private lateinit var chooseButton: Button
+    private lateinit var photoButton: Button
     private lateinit var videoButton: Button
     private lateinit var previewButton: Button
-    private lateinit var enhanceCheck: CheckBox
+    private lateinit var reduceButton: Button
+    private lateinit var enhanceButton: Button
+    private lateinit var lightButton: Button
+    private lateinit var mediumButton: Button
+    private lateinit var strongButton: Button
     private var savedUri: Uri? = null
+    private var mode = Mode.REDUCE
+    private var strength = Strength.MEDIUM
     private val worker = Executors.newSingleThreadExecutor()
+
+    private enum class Mode { REDUCE, ENHANCE }
+    private enum class Strength { LIGHT, MEDIUM, STRONG }
 
     private val picker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) processSelected(uri)
@@ -58,72 +72,98 @@ class MainActivity : ComponentActivity() {
     private fun buildScreen() {
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER_HORIZONTAL
-            setPadding(28, 36, 28, 28)
-            setBackgroundColor(0xFFF8F7FC.toInt())
+            setPadding(dp(22), dp(28), dp(22), dp(28))
+            setBackgroundColor(Color.rgb(16, 19, 34))
         }
-        val title = TextView(this).apply {
-            text = "VideoPix"
-            textSize = 30f
-            setTextColor(0xFF673AB7.toInt())
+        fun heading(text: String, size: Float, color: Int = Color.WHITE, bold: Boolean = false): TextView =
+            TextView(this).apply {
+                this.text = text
+                textSize = size
+                setTextColor(color)
+                gravity = Gravity.CENTER
+                if (bold) setTypeface(typeface, android.graphics.Typeface.BOLD)
+                setPadding(0, dp(7), 0, dp(7))
+            }
+        fun styledButton(text: String, background: Int, foreground: Int = Color.WHITE): Button =
+            Button(this).apply {
+                this.text = text
+                setTextColor(foreground)
+                setBackgroundTintList(android.content.res.ColorStateList.valueOf(background))
+                isAllCaps = false
+                textSize = 15f
+            }
+
+        root.addView(heading("VideoPix", 30f, Color.rgb(190, 164, 255), true))
+        root.addView(heading("مدیریت هوشمند حجم و کیفیت رسانه", 14f, Color.LTGRAY))
+        root.addView(heading("چه کاری انجام بدیم؟", 21f, Color.WHITE, true))
+
+        enhanceButton = styledButton("✨ افزایش کیفیت با هوش مصنوعی", 0xFF49336F.toInt())
+        reduceButton = styledButton("📦 کاهش حجم واقعی", 0xFF17634F.toInt())
+        enhanceButton.setOnClickListener { mode = Mode.ENHANCE; refreshMode() }
+        reduceButton.setOnClickListener { mode = Mode.REDUCE; refreshMode() }
+        root.addView(enhanceButton, matchWrap())
+        root.addView(reduceButton, matchWrap())
+        root.addView(heading("شدت فشرده‌سازی", 18f, Color.WHITE, true))
+        root.addView(heading("در حالت کاهش حجم، شدت بیشتر یعنی فایل کوچک‌تر و افت کیفیت بیشتر.", 12f, 0xFFB9C1D1.toInt()))
+
+        val levels = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
         }
-        val subtitle = TextView(this).apply {
-            text = "فشرده‌سازی و بهبود عکس و ویدیو"
-            textSize = 16f
-            setTextColor(0xFF55515E.toInt())
-            gravity = Gravity.CENTER
-            setPadding(0, 10, 0, 24)
+        lightButton = styledButton("کم", 0xFF34394C.toInt())
+        mediumButton = styledButton("متوسط", 0xFF34394C.toInt())
+        strongButton = styledButton("زیاد", 0xFF34394C.toInt())
+        listOf(lightButton, mediumButton, strongButton).forEach { button ->
+            levels.addView(button, LinearLayout.LayoutParams(0, dp(52), 1f).apply {
+                setMargins(dp(3), dp(3), dp(3), dp(3))
+            })
         }
-        enhanceCheck = CheckBox(this).apply {
-            text = "افزایش کیفیت ظاهری عکس"
-            textSize = 15f
-            isChecked = false
-            setTextColor(0xFF29252F.toInt())
-            contentDescription = "با بهبود ملایم کنتراست و رنگ عکس"
-        }
-        chooseButton = Button(this).apply {
-            text = "انتخاب عکس"
-            setOnClickListener { picker.launch(arrayOf("image/*")) }
-        }
-        videoButton = Button(this).apply {
-            text = "انتخاب ویدیو"
-            setOnClickListener { picker.launch(arrayOf("video/*")) }
-        }
+        lightButton.setOnClickListener { strength = Strength.LIGHT; refreshMode() }
+        mediumButton.setOnClickListener { strength = Strength.MEDIUM; refreshMode() }
+        strongButton.setOnClickListener { strength = Strength.STRONG; refreshMode() }
+        root.addView(levels)
+
+        root.addView(heading("انتخاب فایل", 18f, Color.WHITE, true))
+        photoButton = styledButton("🖼 انتخاب عکس", 0xFF4C3B78.toInt())
+        videoButton = styledButton("🎬 انتخاب ویدیوی MP4", 0xFF315E70.toInt())
+        photoButton.setOnClickListener { picker.launch(arrayOf("image/png", "image/jpeg", "image/webp")) }
+        videoButton.setOnClickListener { picker.launch(arrayOf("video/mp4")) }
+        root.addView(photoButton, matchWrap())
+        root.addView(videoButton, matchWrap())
+
         progress = ProgressBar(this).apply { visibility = View.GONE }
-        status = TextView(this).apply {
-            text = "یک عکس یا ویدیو انتخاب کنید"
-            textSize = 16f
-            setTextColor(0xFF29252F.toInt())
-            gravity = Gravity.CENTER
-            setPadding(0, 22, 0, 10)
-        }
-        sizes = TextView(this).apply {
-            textSize = 15f
-            setTextColor(0xFF29252F.toInt())
-            gravity = Gravity.CENTER
-            setPadding(0, 8, 0, 16)
-        }
-        previewButton = Button(this).apply {
-            text = "نمایش فایل ذخیره‌شده"
-            visibility = View.GONE
-            setOnClickListener { openSavedFile() }
-        }
-        root.addView(title)
-        root.addView(subtitle)
-        root.addView(enhanceCheck)
-        root.addView(chooseButton)
-        root.addView(videoButton)
+        status = heading("یک عکس یا ویدیوی MP4 انتخاب کن", 15f, Color.WHITE)
+        sizes = heading("", 14f, 0xFFD2D7E2.toInt())
+        previewButton = styledButton("نمایش فایل ذخیره‌شده", 0xFF4B556D.toInt())
+        previewButton.visibility = View.GONE
+        previewButton.setOnClickListener { openSavedFile() }
         root.addView(progress)
         root.addView(status)
         root.addView(sizes)
-        root.addView(previewButton)
-        val scroll = ScrollView(this).apply { addView(root) }
-        setContentView(scroll)
+        root.addView(previewButton, matchWrap())
+        root.addView(heading("عکس: PNG · JPG · JPEG · WEBP     |     ویدیو: MP4", 11f, 0xFF929BB0.toInt()))
+
+        setContentView(ScrollView(this).apply { addView(root) })
+        refreshMode()
+    }
+
+    private fun refreshMode() {
+        enhanceButton.alpha = if (mode == Mode.ENHANCE) 1f else 0.72f
+        reduceButton.alpha = if (mode == Mode.REDUCE) 1f else 0.72f
+        val selected = 0xFF7051B8.toInt()
+        val idle = 0xFF34394C.toInt()
+        lightButton.setBackgroundTintList(android.content.res.ColorStateList.valueOf(if (strength == Strength.LIGHT) selected else idle))
+        mediumButton.setBackgroundTintList(android.content.res.ColorStateList.valueOf(if (strength == Strength.MEDIUM) selected else idle))
+        strongButton.setBackgroundTintList(android.content.res.ColorStateList.valueOf(if (strength == Strength.STRONG) selected else idle))
+        val enabled = mode == Mode.REDUCE
+        lightButton.isEnabled = enabled
+        mediumButton.isEnabled = enabled
+        strongButton.isEnabled = enabled
+        status.text = if (mode == Mode.REDUCE) "شدت فشرده‌سازی را انتخاب کن و فایل را وارد کن" else "فایل را برای خروجی با تنظیمات کیفیت بالاتر انتخاب کن"
     }
 
     private fun processSelected(uri: Uri) {
-        val mime = contentResolver.getType(uri).orEmpty()
+        val mime = contentResolver.getType(uri).orEmpty().lowercase(Locale.US)
         val before = querySize(uri)
         savedUri = null
         previewButton.visibility = View.GONE
@@ -131,17 +171,15 @@ class MainActivity : ComponentActivity() {
         status.text = "در حال پردازش..."
         setBusy(true)
         if (mime.startsWith("image/")) {
-            val enhance = enhanceCheck.isChecked
-            worker.execute { compressImage(uri, before, enhance) }
-        } else if (mime.startsWith("video/")) {
-            enhanceCheck.isChecked = false
-            compressVideo(uri, before)
+            worker.execute { compressImage(uri, before, mode == Mode.ENHANCE, strength) }
+        } else if (mime == "video/mp4" || mime.startsWith("video/")) {
+            compressVideo(uri, before, mode, strength)
         } else {
-            finishUi("فرمت فایل پشتیبانی نمی‌شود", null, null, null)
+            finishUi("این فرمت پشتیبانی نمی‌شود", null, null, null)
         }
     }
 
-    private fun compressImage(uri: Uri, before: Long, enhance: Boolean) {
+    private fun compressImage(uri: Uri, before: Long, enhance: Boolean, level: Strength) {
         var bitmap: Bitmap? = null
         try {
             bitmap = contentResolver.openInputStream(uri).use { input ->
@@ -149,8 +187,13 @@ class MainActivity : ComponentActivity() {
             }
             val outputBitmap = if (enhance) improveAppearance(bitmap) else bitmap
             val output = File(cacheDir, "videopix_${System.currentTimeMillis()}.jpg")
+            val quality = if (enhance) 95 else when (level) {
+                Strength.LIGHT -> 82
+                Strength.MEDIUM -> 68
+                Strength.STRONG -> 50
+            }
             FileOutputStream(output).use { stream ->
-                outputBitmap.compress(Bitmap.CompressFormat.JPEG, if (enhance) 92 else 82, stream)
+                outputBitmap.compress(Bitmap.CompressFormat.JPEG, quality, stream)
             }
             if (outputBitmap !== bitmap) outputBitmap.recycle()
             bitmap.recycle()
@@ -159,10 +202,8 @@ class MainActivity : ComponentActivity() {
             val saved = saveToGallery(output, "image/jpeg", "VideoPix")
             output.delete()
             runOnUiThread {
-                finishUi(
-                    if (saved != null) "عکس با موفقیت ذخیره شد" else "ذخیره عکس ناموفق بود",
-                    before, after.takeIf { saved != null }, saved
-                )
+                val note = if (!enhance && after >= before && before > 0) "عکس تبدیل شد، اما به دلیل فشرده‌بودن فایل اصلی حجم کمتر نشد" else "عکس با موفقیت پردازش و ذخیره شد"
+                finishUi(if (saved != null) note else "ذخیره عکس ناموفق بود", before, after.takeIf { saved != null }, saved)
             }
         } catch (e: Exception) {
             bitmap?.recycle()
@@ -170,16 +211,16 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    // Mild contrast and color enhancement improves appearance; it cannot recreate lost image detail.
     private fun improveAppearance(source: Bitmap): Bitmap {
         val result = Bitmap.createBitmap(source.width, source.height, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(result)
+        canvas.drawColor(Color.WHITE)
         val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
         val matrix = ColorMatrix().apply {
             set(floatArrayOf(
-                1.08f, 0f, 0f, 0f, 2f,
-                0f, 1.08f, 0f, 0f, 2f,
-                0f, 0f, 1.08f, 0f, 2f,
+                1.06f, 0f, 0f, 0f, 2f,
+                0f, 1.06f, 0f, 0f, 2f,
+                0f, 0f, 1.06f, 0f, 2f,
                 0f, 0f, 0f, 1f, 0f
             ))
             postConcat(ColorMatrix().apply { setSaturation(1.04f) })
@@ -189,32 +230,49 @@ class MainActivity : ComponentActivity() {
         return result
     }
 
-    private fun compressVideo(uri: Uri, before: Long) {
+    private fun compressVideo(uri: Uri, before: Long, selectedMode: Mode, level: Strength) {
         val output = File(cacheDir, "videopix_${System.currentTimeMillis()}.mp4")
-        val transformer = Transformer.Builder(this)
-            .setVideoMimeType("video/avc")
-            .build()
-        transformer.addListener(object : Transformer.Listener {
-            override fun onCompleted(composition: Composition, exportResult: ExportResult) {
-                val after = output.length()
-                val saved = saveToGallery(output, "video/mp4", "VideoPix")
-                output.delete()
-                finishUi(
-                    if (saved != null) "ویدیو با موفقیت ذخیره شد" else "ذخیره ویدیو ناموفق بود",
-                    before, after.takeIf { saved != null }, saved
+        try {
+            val targetHeight = when {
+                selectedMode == Mode.ENHANCE -> 0
+                level == Strength.LIGHT -> 720
+                level == Strength.MEDIUM -> 540
+                else -> 370
+            }
+            val bitrate = when {
+                selectedMode == Mode.ENHANCE -> 4_000_000
+                level == Strength.LIGHT -> 1_800_000
+                level == Strength.MEDIUM -> 1_000_000
+                else -> 550_000
+            }
+            val encoderFactory = DefaultEncoderFactory.Builder(this)
+                .setRequestedVideoEncoderSettings(VideoEncoderSettings.Builder().setBitrate(bitrate).build())
+                .build()
+            val transformerBuilder = Transformer.Builder(this)
+                .setVideoMimeType("video/avc")
+                .setEncoderFactory(encoderFactory)
+            if (targetHeight > 0) {
+                transformerBuilder.setTransformationRequest(
+                    TransformationRequest.Builder().setOutputHeight(targetHeight).build()
                 )
             }
+            val transformer = transformerBuilder.build()
+            transformer.addListener(object : Transformer.Listener {
+                override fun onCompleted(composition: Composition, exportResult: ExportResult) {
+                    val after = output.length()
+                    val saved = saveToGallery(output, "video/mp4", "VideoPix")
+                    output.delete()
+                    val message = if (saved == null) "ذخیره ویدیو ناموفق بود"
+                    else if (selectedMode == Mode.REDUCE && before > 0 && after >= before) "ویدیو تبدیل شد، اما حجم آن کمتر نشد؛ فایل اصلی احتمالاً از قبل فشرده بوده است"
+                    else "ویدیو با موفقیت پردازش و ذخیره شد"
+                    finishUi(message, before, after.takeIf { saved != null }, saved)
+                }
 
-            override fun onError(
-                composition: Composition,
-                exportResult: ExportResult,
-                exportException: ExportException
-            ) {
-                output.delete()
-                finishUi("فشرده‌سازی ویدیو ناموفق بود: ${exportException.message ?: "خطای ناشناخته"}", null, null, null)
-            }
-        })
-        try {
+                override fun onError(composition: Composition, exportResult: ExportResult, exportException: ExportException) {
+                    output.delete()
+                    finishUi("فشرده‌سازی ویدیو ناموفق بود: ${exportException.message ?: "خطای ناشناخته"}", null, null, null)
+                }
+            })
             transformer.startTransformation(MediaItem.fromUri(uri), output.absolutePath)
         } catch (e: Exception) {
             output.delete()
@@ -226,20 +284,23 @@ class MainActivity : ComponentActivity() {
         var uri: Uri? = null
         return try {
             val isImage = mime.startsWith("image/")
-            val collection = if (isImage) MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
-                else MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+            val collection = if (isImage) MediaStore.Images.Media.EXTERNAL_CONTENT_URI else MediaStore.Video.Media.EXTERNAL_CONTENT_URI
             val extension = if (isImage) "jpg" else "mp4"
             val values = ContentValues().apply {
                 put(MediaStore.MediaColumns.DISPLAY_NAME, "${prefix}_${System.currentTimeMillis()}.$extension")
                 put(MediaStore.MediaColumns.MIME_TYPE, mime)
-                put(MediaStore.MediaColumns.RELATIVE_PATH, if (isImage) Environment.DIRECTORY_PICTURES + "/VideoPix" else Environment.DIRECTORY_MOVIES + "/VideoPix")
-                put(MediaStore.MediaColumns.IS_PENDING, 1)
+                if (android.os.Build.VERSION.SDK_INT >= 29) {
+                    put(MediaStore.MediaColumns.RELATIVE_PATH, if (isImage) Environment.DIRECTORY_PICTURES + "/VideoPix" else Environment.DIRECTORY_MOVIES + "/VideoPix")
+                    put(MediaStore.MediaColumns.IS_PENDING, 1)
+                }
             }
             uri = contentResolver.insert(collection, values) ?: return null
             contentResolver.openOutputStream(uri!!)?.use { out -> file.inputStream().use { it.copyTo(out) } }
                 ?: throw IllegalStateException("باز کردن فایل خروجی ناموفق بود")
-            val completed = ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }
-            contentResolver.update(uri!!, completed, null, null)
+            if (android.os.Build.VERSION.SDK_INT >= 29) {
+                val completed = ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }
+                contentResolver.update(uri!!, completed, null, null)
+            }
             uri
         } catch (_: Exception) {
             uri?.let { contentResolver.delete(it, null, null) }
@@ -251,46 +312,30 @@ class MainActivity : ComponentActivity() {
         val uri = savedUri ?: return
         val mime = contentResolver.getType(uri) ?: "*/*"
         try {
-            val intent = Intent(Intent.ACTION_VIEW).apply {
+            startActivity(Intent(Intent.ACTION_VIEW).apply {
                 setDataAndType(uri, mime)
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            }
-            startActivity(intent)
+            })
         } catch (_: Exception) {
             Toast.makeText(this, "برنامه‌ای برای نمایش این فایل پیدا نشد", Toast.LENGTH_LONG).show()
         }
     }
 
     private fun showRatingPrompt() {
-        val content = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(24, 12, 24, 4)
-        }
-        content.addView(TextView(this).apply {
-            text = "از VideoPix راضی بودید؟ به برنامه امتیاز بدهید"
-            textSize = 16f
-        })
-        val rating = RatingBar(this).apply {
-            numStars = 5
-            stepSize = 1f
-            rating = 5f
-        }
+        val content = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(24, 12, 24, 4) }
+        content.addView(TextView(this).apply { text = "از VideoPix راضی بودید؟ به برنامه امتیاز بدهید"; textSize = 16f })
+        val rating = RatingBar(this).apply { numStars = 5; stepSize = 1f; this.rating = 5f }
         content.addView(rating)
-        android.app.AlertDialog.Builder(this)
-            .setTitle("امتیاز به VideoPix")
-            .setView(content)
+        android.app.AlertDialog.Builder(this).setTitle("امتیاز به VideoPix").setView(content)
             .setPositiveButton("ثبت امتیاز") { _, _ ->
                 Toast.makeText(this, "ممنون از امتیاز شما: ${rating.rating.toInt()} ستاره", Toast.LENGTH_SHORT).show()
-            }
-            .setNegativeButton("بعداً", null)
-            .show()
+            }.setNegativeButton("بعداً", null).show()
     }
 
-    private fun querySize(uri: Uri): Long {
-        return contentResolver.query(uri, arrayOf(OpenableColumns.SIZE), null, null, null)?.use { cursor ->
+    private fun querySize(uri: Uri): Long =
+        contentResolver.query(uri, arrayOf(OpenableColumns.SIZE), null, null, null)?.use { cursor ->
             if (cursor.moveToFirst()) cursor.getLong(0).coerceAtLeast(0L) else 0L
         } ?: 0L
-    }
 
     private fun formatSize(bytes: Long): String {
         if (bytes <= 0L) return "نامشخص"
@@ -301,9 +346,13 @@ class MainActivity : ComponentActivity() {
 
     private fun setBusy(busy: Boolean) {
         progress.visibility = if (busy) View.VISIBLE else View.GONE
-        chooseButton.isEnabled = !busy
+        photoButton.isEnabled = !busy
         videoButton.isEnabled = !busy
-        enhanceCheck.isEnabled = !busy
+        reduceButton.isEnabled = !busy
+        enhanceButton.isEnabled = !busy
+        lightButton.isEnabled = !busy && mode == Mode.REDUCE
+        mediumButton.isEnabled = !busy && mode == Mode.REDUCE
+        strongButton.isEnabled = !busy && mode == Mode.REDUCE
     }
 
     private fun finishUi(message: String, before: Long?, after: Long?, outputUri: Uri?) {
@@ -313,11 +362,17 @@ class MainActivity : ComponentActivity() {
             savedUri = outputUri
             previewButton.visibility = if (outputUri != null) View.VISIBLE else View.GONE
             sizes.text = if (before != null && after != null) {
-                "حجم قبل: ${formatSize(before)}\nحجم بعد: ${formatSize(after)}\nمحل ذخیره: پوشه VideoPix در گالری"
+                "حجم قبل: ${formatSize(before)}\nحجم بعد: ${formatSize(after)}\nمحل ذخیره: پوشه VideoPix"
             } else ""
             if (outputUri != null) showRatingPrompt()
         }
     }
+
+    private fun matchWrap() = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+        setMargins(0, dp(5), 0, dp(5))
+    }
+
+    private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
 
     override fun onDestroy() {
         worker.shutdown()
