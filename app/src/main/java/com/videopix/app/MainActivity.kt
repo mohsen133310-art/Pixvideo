@@ -65,8 +65,8 @@ class MainActivity : ComponentActivity() {
             setPadding(0, 12, 0, 28)
         }
         chooseButton = Button(this).apply {
-            text = "انتخاب عکس یا ویدیو"
-            setOnClickListener { picker.launch(arrayOf("image/*", "video/*")) }
+            text = "انتخاب عکس"
+            setOnClickListener { picker.launch(arrayOf("image/*")) }
         }
         progress = ProgressBar(this).apply {
             visibility = View.GONE
