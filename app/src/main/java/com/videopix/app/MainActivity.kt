@@ -29,13 +29,16 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.transformer.Composition
 import androidx.media3.transformer.DefaultEncoderFactory
+import androidx.media3.transformer.EditedMediaItem
+import androidx.media3.transformer.Effects
+import androidx.media3.effect.Presentation
 import androidx.media3.transformer.ExportException
 import androidx.media3.transformer.ExportResult
-import androidx.media3.transformer.TransformationRequest
 import androidx.media3.transformer.Transformer
 import androidx.media3.transformer.VideoEncoderSettings
 import java.io.File
 import java.io.FileOutputStream
+import android.media.MediaMetadataRetriever
 import java.util.Locale
 import java.util.concurrent.Executors
 
@@ -248,15 +251,20 @@ class MainActivity : ComponentActivity() {
             val encoderFactory = DefaultEncoderFactory.Builder(this)
                 .setRequestedVideoEncoderSettings(VideoEncoderSettings.Builder().setBitrate(bitrate).build())
                 .build()
-            val transformerBuilder = Transformer.Builder(this)
+            val sourceHeight = readVideoHeight(uri)
+            val safeTargetHeight = if (targetHeight > 0 && sourceHeight > 0) minOf(sourceHeight, targetHeight) else targetHeight
+            val transformer = Transformer.Builder(this)
                 .setVideoMimeType("video/avc")
                 .setEncoderFactory(encoderFactory)
-            if (targetHeight > 0) {
-                transformerBuilder.setTransformationRequest(
-                    TransformationRequest.Builder().setOutputHeight(targetHeight).build()
-                )
+                .build()
+            val videoEffects = if (safeTargetHeight > 0 && sourceHeight > safeTargetHeight) {
+                listOf(Presentation.createForHeight(safeTargetHeight))
+            } else {
+                emptyList()
             }
-            val transformer = transformerBuilder.build()
+            val editedItem = EditedMediaItem.Builder(MediaItem.fromUri(uri))
+                .setEffects(Effects(emptyList(), videoEffects))
+                .build()
             transformer.addListener(object : Transformer.Listener {
                 override fun onCompleted(composition: Composition, exportResult: ExportResult) {
                     val after = output.length()
@@ -273,10 +281,22 @@ class MainActivity : ComponentActivity() {
                     finishUi("فشرده‌سازی ویدیو ناموفق بود: ${exportException.message ?: "خطای ناشناخته"}", null, null, null)
                 }
             })
-            transformer.startTransformation(MediaItem.fromUri(uri), output.absolutePath)
+            transformer.start(editedItem, output.absolutePath)
         } catch (e: Exception) {
             output.delete()
             finishUi("شروع فشرده‌سازی ناموفق بود: ${e.message}", null, null, null)
+        }
+    }
+
+    private fun readVideoHeight(uri: Uri): Int {
+        val retriever = MediaMetadataRetriever()
+        return try {
+            retriever.setDataSource(this, uri)
+            retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toIntOrNull() ?: 0
+        } catch (_: Exception) {
+            0
+        } finally {
+            retriever.release()
         }
     }
 
