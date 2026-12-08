@@ -75,78 +75,111 @@ class MainActivity : ComponentActivity() {
     private fun buildScreen() {
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(22), dp(28), dp(22), dp(28))
-            setBackgroundColor(Color.rgb(16, 19, 34))
+            setPadding(dp(20), dp(26), dp(20), dp(30))
+            setBackgroundColor(Color.rgb(13, 16, 30))
         }
-        fun heading(text: String, size: Float, color: Int = Color.WHITE, bold: Boolean = false): TextView =
+
+        fun label(text: String, size: Float, color: Int = Color.WHITE, bold: Boolean = false): TextView =
             TextView(this).apply {
                 this.text = text
                 textSize = size
                 setTextColor(color)
                 gravity = Gravity.CENTER
                 if (bold) setTypeface(typeface, android.graphics.Typeface.BOLD)
-                setPadding(0, dp(7), 0, dp(7))
-            }
-        fun styledButton(text: String, background: Int, foreground: Int = Color.WHITE): Button =
-            Button(this).apply {
-                this.text = text
-                setTextColor(foreground)
-                setBackgroundTintList(android.content.res.ColorStateList.valueOf(background))
-                isAllCaps = false
-                textSize = 15f
+                setPadding(dp(4), dp(5), dp(4), dp(5))
             }
 
-        root.addView(heading("VideoPix", 30f, Color.rgb(190, 164, 255), true))
-        root.addView(heading("مدیریت هوشمند حجم و کیفیت رسانه", 14f, Color.LTGRAY))
-        root.addView(heading("چه کاری انجام بدیم؟", 21f, Color.WHITE, true))
-
-        enhanceButton = styledButton("✨ افزایش کیفیت با هوش مصنوعی", 0xFF49336F.toInt())
-        reduceButton = styledButton("📦 کاهش حجم واقعی", 0xFF17634F.toInt())
-        enhanceButton.setOnClickListener { mode = Mode.ENHANCE; refreshMode() }
-        reduceButton.setOnClickListener { mode = Mode.REDUCE; refreshMode() }
-        root.addView(enhanceButton, matchWrap())
-        root.addView(reduceButton, matchWrap())
-        root.addView(heading("شدت فشرده‌سازی", 18f, Color.WHITE, true))
-        root.addView(heading("در حالت کاهش حجم، شدت بیشتر یعنی فایل کوچک‌تر و افت کیفیت بیشتر.", 12f, 0xFFB9C1D1.toInt()))
-
-        val levels = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER
+        fun panel(): LinearLayout = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(14), dp(13), dp(14), dp(13))
+            background = android.graphics.drawable.GradientDrawable().apply {
+                setColor(Color.rgb(25, 30, 49))
+                cornerRadius = dp(20).toFloat()
+                setStroke(dp(1), Color.rgb(48, 55, 82))
+            }
+            elevation = dp(2).toFloat()
         }
-        lightButton = styledButton("کم", 0xFF34394C.toInt())
-        mediumButton = styledButton("متوسط", 0xFF34394C.toInt())
-        strongButton = styledButton("زیاد", 0xFF34394C.toInt())
+
+        fun actionButton(text: String, color: Int): Button = Button(this).apply {
+            this.text = text
+            textSize = 14f
+            isAllCaps = false
+            setTextColor(Color.WHITE)
+            background = android.graphics.drawable.GradientDrawable().apply {
+                setColor(color)
+                cornerRadius = dp(15).toFloat()
+            }
+            minHeight = dp(54)
+            stateListAnimator = null
+        }
+
+        root.addView(label("VideoPix", 32f, Color.rgb(195, 170, 255), true))
+        root.addView(label("فشرده‌سازی آسان عکس و ویدیو", 15f, Color.rgb(190, 197, 215)))
+        root.addView(label("مدیریت کیفیت و حجم فایل‌ها", 12f, Color.rgb(132, 143, 170)))
+
+        val modePanel = panel()
+        modePanel.addView(label("چه کاری می‌خواهی انجام بدهی؟", 17f, Color.WHITE, true))
+        val modeRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
+        enhanceButton = actionButton("✨ افزایش کیفیت", 0xFF59418A.toInt())
+        reduceButton = actionButton("📦 کاهش حجم", 0xFF16745F.toInt())
+        modeRow.addView(enhanceButton, LinearLayout.LayoutParams(0, dp(54), 1f).apply { setMargins(dp(3), dp(5), dp(5), dp(3)) })
+        modeRow.addView(reduceButton, LinearLayout.LayoutParams(0, dp(54), 1f).apply { setMargins(dp(5), dp(5), dp(3), dp(3)) })
+        modePanel.addView(modeRow)
+        root.addView(modePanel, matchWrap())
+
+        val strengthPanel = panel()
+        strengthPanel.addView(label("شدت فشرده‌سازی", 16f, Color.WHITE, true))
+        strengthPanel.addView(label("در حالت کاهش حجم، شدت بیشتر یعنی فایل کوچک‌تر و افت کیفیت بیشتر.", 12f, 0xFFB9C1D1.toInt()))
+        val levels = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
+        lightButton = actionButton("کم", 0xFF34394C.toInt())
+        mediumButton = actionButton("متوسط", 0xFF34394C.toInt())
+        strongButton = actionButton("زیاد", 0xFF34394C.toInt())
         listOf(lightButton, mediumButton, strongButton).forEach { button ->
-            levels.addView(button, LinearLayout.LayoutParams(0, dp(52), 1f).apply {
-                setMargins(dp(3), dp(3), dp(3), dp(3))
+            levels.addView(button, LinearLayout.LayoutParams(0, dp(48), 1f).apply {
+                setMargins(dp(3), dp(4), dp(3), dp(3))
             })
         }
+        strengthPanel.addView(levels)
+        root.addView(strengthPanel, matchWrap())
+
+        val filePanel = panel()
+        filePanel.addView(label("انتخاب فایل برای پردازش", 17f, Color.WHITE, true))
+        filePanel.addView(label("نوع فایل را انتخاب کن؛ فقط فرمت‌های پشتیبانی‌شده نمایش داده می‌شوند.", 12f, 0xFFB9C1D1.toInt()))
+        val fileRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
+        photoButton = actionButton("🖼 عکس", 0xFF4C3B78.toInt())
+        videoButton = actionButton("🎬 ویدیو", 0xFF315E70.toInt())
+        fileRow.addView(photoButton, LinearLayout.LayoutParams(0, dp(58), 1f).apply { setMargins(dp(3), dp(5), dp(5), dp(3)) })
+        fileRow.addView(videoButton, LinearLayout.LayoutParams(0, dp(58), 1f).apply { setMargins(dp(5), dp(5), dp(3), dp(3)) })
+        filePanel.addView(fileRow)
+        root.addView(filePanel, matchWrap())
+
+        val resultPanel = panel()
+        resultPanel.addView(label("گزارش پردازش", 17f, Color.WHITE, true))
+        progress = ProgressBar(this).apply { visibility = View.GONE }
+        status = label("انتخاب فعلی در دسترس نیست", 14f, 0xFFDCE2F0.toInt())
+        sizes = label("حجم اولیه: —\nحجم نهایی: —\nمیزان کاهش حجم: —", 13f, 0xFFB9C1D1.toInt())
+        previewButton = actionButton("نمایش فایل ذخیره‌شده", 0xFF48536D.toInt())
+        previewButton.visibility = View.GONE
+        resultPanel.addView(progress)
+        resultPanel.addView(status)
+        resultPanel.addView(sizes)
+        resultPanel.addView(previewButton, matchWrap())
+        root.addView(resultPanel, matchWrap())
+
+        root.addView(label("عکس: PNG · JPG · JPEG · WEBP     |     ویدیو: MP4", 11f, 0xFF929BB0.toInt()))
+        enhanceButton.setOnClickListener { mode = Mode.ENHANCE; refreshMode() }
+        reduceButton.setOnClickListener { mode = Mode.REDUCE; refreshMode() }
         lightButton.setOnClickListener { strength = Strength.LIGHT; refreshMode() }
         mediumButton.setOnClickListener { strength = Strength.MEDIUM; refreshMode() }
         strongButton.setOnClickListener { strength = Strength.STRONG; refreshMode() }
-        root.addView(levels)
-
-        root.addView(heading("انتخاب فایل", 18f, Color.WHITE, true))
-        photoButton = styledButton("🖼 انتخاب عکس", 0xFF4C3B78.toInt())
-        videoButton = styledButton("🎬 انتخاب ویدیوی MP4", 0xFF315E70.toInt())
         photoButton.setOnClickListener { picker.launch(arrayOf("image/png", "image/jpeg", "image/webp")) }
         videoButton.setOnClickListener { picker.launch(arrayOf("video/mp4")) }
-        root.addView(photoButton, matchWrap())
-        root.addView(videoButton, matchWrap())
 
-        progress = ProgressBar(this).apply { visibility = View.GONE }
-        status = heading("یک عکس یا ویدیوی MP4 انتخاب کن", 15f, Color.WHITE)
-        sizes = heading("", 14f, 0xFFD2D7E2.toInt())
-        previewButton = styledButton("نمایش فایل ذخیره‌شده", 0xFF4B556D.toInt())
-        previewButton.visibility = View.GONE
-        previewButton.setOnClickListener { openSavedFile() }
-        root.addView(progress)
-        root.addView(status)
-        root.addView(sizes)
-        root.addView(previewButton, matchWrap())
-        root.addView(heading("عکس: PNG · JPG · JPEG · WEBP     |     ویدیو: MP4", 11f, 0xFF929BB0.toInt()))
-
-        setContentView(ScrollView(this).apply { addView(root) })
+        setContentView(ScrollView(this).apply {
+            setBackgroundColor(Color.rgb(13, 16, 30))
+            isFillViewport = true
+            addView(root)
+        })
         refreshMode()
     }
 
@@ -240,7 +273,7 @@ class MainActivity : ComponentActivity() {
                 selectedMode == Mode.ENHANCE -> 0
                 level == Strength.LIGHT -> 720
                 level == Strength.MEDIUM -> 540
-                else -> 370
+                else -> 400
             }
             val bitrate = when {
                 selectedMode == Mode.ENHANCE -> 4_000_000
@@ -382,8 +415,9 @@ class MainActivity : ComponentActivity() {
             savedUri = outputUri
             previewButton.visibility = if (outputUri != null) View.VISIBLE else View.GONE
             sizes.text = if (before != null && after != null) {
-                "حجم قبل: ${formatSize(before)}\nحجم بعد: ${formatSize(after)}\nمحل ذخیره: پوشه VideoPix"
-            } else ""
+                val reduction = if (before > 0L) (((before - after).toDouble() / before.toDouble()) * 100.0).coerceAtLeast(0.0) else 0.0
+                "حجم اولیه: ${formatSize(before)}\nحجم نهایی: ${formatSize(after)}\nمیزان کاهش حجم: ${String.format(Locale.US, "%.1f", reduction)}٪\nمحل ذخیره: پوشه VideoPix"
+            } else "حجم اولیه: —\nحجم نهایی: —\nمیزان کاهش حجم: —"
             if (outputUri != null) showRatingPrompt()
         }
     }
